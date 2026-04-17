@@ -1,0 +1,29 @@
+---
+paths: ["**/api/**", "**/routes/**", "**/controllers/**"]
+---
+
+# API Conventions
+
+Loaded automatically when editing API route / controller files.
+
+## Validation
+- Validate all input at the boundary (request handler). Do not trust anything from the client.
+- Use the project's validation library — do not hand-roll checks.
+
+## Response shape
+- Keep response shapes consistent across endpoints.
+- Never leak internal fields (IDs from other tenants, internal status flags, stack traces).
+
+## Errors
+- Return structured errors with a stable code / message / details shape.
+- Never expose stack traces or SQL errors to clients in production.
+- Use appropriate HTTP status codes.
+
+## Auth
+- Every endpoint that accesses user-specific data must verify **ownership**, not just authentication.
+- Admin endpoints must verify admin role explicitly.
+- Rate-limit login, register, password reset.
+
+## Performance
+- Avoid N+1 queries in list endpoints — use joins or batched fetches.
+- Paginate list responses. Do not return unbounded arrays.

@@ -1,0 +1,33 @@
+---
+paths: ["**/*.tsx", "**/*.jsx", "**/components/**", "**/pages/**", "**/app/**"]
+---
+
+# Frontend Conventions
+
+Loaded automatically when editing frontend component / page files.
+
+## Components
+- Prefer small, focused components. Split when a component does more than one job.
+- Keep presentation and data-fetching separate.
+- Avoid prop drilling more than 2 levels — use context or a store.
+
+## State
+- Local state for truly local concerns only.
+- Server state via the project's data-fetching library (SWR, React Query, RTK, etc.) — do not hand-roll.
+- Avoid storing derived data in state — compute it in render.
+
+## Accessibility
+- Every interactive element is keyboard-accessible.
+- Form inputs have labels (visible or `aria-label`).
+- Images have meaningful `alt` text or `alt=""` if decorative.
+- Color is never the only signal (contrast + icon / text as well).
+
+## User-facing states
+- Every async flow has explicit loading, empty, success, and error states.
+- Error messages tell the user what went wrong AND what to do next.
+- Destructive actions require confirmation with clear consequences.
+
+## Performance
+- Avoid unnecessary re-renders: memoize expensive computations, stable callbacks for deep children.
+- Split bundles for large features.
+- Do not fetch the same data in sibling components — lift the fetch.

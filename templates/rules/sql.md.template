@@ -1,0 +1,41 @@
+---
+paths: ["**/*.sql", "**/models/**", "**/dbt/**"]
+---
+
+# SQL / Model Conventions
+
+Loaded automatically when editing SQL or dbt model files.
+
+## Layering
+- **Staging (`stg_*`):** 1:1 with source. Rename, cast, snake_case. No business logic.
+- **Intermediate (`int_*`):** one transformation per model. No direct source references.
+- **Mart (`fct_*` / `dim_*`):** documented, tested, business-domain prefixes.
+- Never skip layers (no mart referencing a source directly).
+
+## SQL style
+- CTEs over deeply nested subqueries.
+- Explicit column lists. No `SELECT *` in production models.
+- No hardcoded dates, project IDs, env strings — use variables / macros.
+- Trailing commas where the project uses them.
+- `snake_case` for column names.
+
+## Joins
+- Align grain before joining fact to dimension — fanout is a silent data bug.
+- Intentional LEFT vs INNER. Consider NULLs in join keys.
+- Match types in JOIN conditions (no implicit casting).
+
+## NULL handling
+- Use COALESCE / IFNULL / CASE for nullable columns in calculations.
+- Know that `WHERE column != 'x'` silently drops NULLs.
+- `UNION` deduplicates silently — prefer `UNION ALL` unless deduplication is intentional.
+
+## Idempotency
+- No `NOW()` / `CURRENT_TIMESTAMP` in incremental predicates.
+- Incremental models: full-refresh must match incremental runs over time.
+- Verify `unique_key` handles updates correctly.
+
+## Testing
+- Every model: `unique` + `not_null` on primary key.
+- Every source: freshness with `warn_after` / `error_after`.
+- Status / enum columns: `accepted_values`.
+- Mart models: relationship tests to dimensions.

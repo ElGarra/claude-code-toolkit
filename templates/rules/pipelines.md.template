@@ -1,0 +1,39 @@
+---
+paths: ["**/dags/**", "**/pipelines/**", "**/flows/**"]
+---
+
+# Pipeline Conventions
+
+Loaded automatically when editing DAG / pipeline / flow files.
+
+## Idempotency (non-negotiable)
+- Every task must be safe to re-run without duplicating rows, notifications, or side effects.
+- Writes: MERGE / upsert / replace. Never blind append.
+- Guards around emails, Slack messages, API calls.
+- `catchup` explicit (default `catchup=True` in Airflow can trigger unexpected backfill).
+
+## Retries and timeouts
+- Every external call has a timeout.
+- Retries for transient failures (network, rate limits). No retries for logic errors.
+- Exponential backoff for external APIs.
+- Sensors have `timeout` and `poke_interval` set.
+
+## Alerting
+- Failure callbacks configured. A silent failure is worse than a loud one.
+- SLA alerts for time-sensitive pipelines.
+- Logs structured enough to diagnose without SSH.
+
+## Resources
+- Pool / slot limits configured.
+- Backfill cannot monopolize all workers.
+- Expensive operations throttled.
+
+## Config and security
+- No hardcoded secrets in DAG files.
+- Connections / secrets from orchestrator management or env vars.
+- No hardcoded prod dataset names / URLs — use config.
+- DAG files import fast — no heavy module-level work.
+
+## Schedule
+- Cron expression correct and explicit timezone.
+- Schedule aligns with upstream data availability.

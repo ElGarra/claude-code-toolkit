@@ -1,54 +1,114 @@
 ---
 name: review-changes
-description: Full multi-agent review pipeline. Spawns code-reviewer, test-runner, and performance-reviewer in parallel on recent changes.
+description: Multi-agent review of recent changes. Respects the preset (quality-first / balanced / budget-first) and orchestrator path triggers. Defaults to code-reviewer + test-runner; spawns additional agents when paths match triggers. Use --deep to force the full panel regardless of preset.
+argument-hint: [--deep to spawn all applicable agents] [--paths <glob> to scope the review]
 allowed-tools: Read Glob Grep Bash Agent
 ---
 
-## Step 1: Find changed files
-Run `git diff --name-only HEAD~1` or `git diff --staged --name-only`.
+You are the multi-agent review coordinator. Your job is to get a correct review at the lowest token cost that still catches real issues.
 
-## Step 2: Spawn agents in parallel
-1. **code-reviewer**: "Review these files: [list]"
-2. **test-runner**: "Run tests and diagnose failures"
-3. **performance-reviewer**: "Check these files for perf issues: [list]" (only if changes touch async, DB, API, or loops)
+## Step 1: Load config
 
-If .sql or dbt model files are in the changes, also spawn:
-4. **data-reviewer**: "Review these SQL models: [list]"
+Read `.claude/settings.json`:
+- `toolkit.preset` (quality-first | balanced | budget-first)
+- `toolkit.enabledAgents`
+- `toolkit.orchestrator.triggers`
+- `toolkit.orchestrator.budgetTokens`
+- `toolkit.autonomy`
 
-## Step 3: Synthesize
+## Step 2: Find changed files
+
+```bash
+# Prefer staged; fall back to last commit.
+git diff --staged --name-only
+git diff --name-only HEAD~1
+```
+
+If `--paths <glob>` was passed, use that instead.
+
+## Step 3: Classify changes and pick agents
+
+Start with the preset's base panel:
+
+| Preset | Base agents |
+|---|---|
+| quality-first | code-reviewer, test-runner, security-reviewer, performance-reviewer |
+| balanced | code-reviewer, test-runner |
+| budget-first | code-reviewer, test-runner |
+
+Then walk `toolkit.orchestrator.triggers`. For each trigger, if any changed path matches its globs, add the trigger's agents to the panel.
+
+Deduplicate by agent name. Priority order when resolving conflicts: security > data > performance > ux > devx.
+
+If `--deep` was passed: ignore the preset base and include every applicable enabled agent.
+
+## Step 4: Pre-flight budget check
+
+Estimate cost: `agents_in_panel × ~10k tokens/agent ≈ total`.
+
+If total > `budgetTokens`:
+- **balanced / budget-first:** degrade automatically. Keep code-reviewer + test-runner + highest-priority triggered agent. Tell the user which agents were dropped.
+- **quality-first:** ask the user: "Full panel will cost ~Xk tokens (budget Yk). Continue anyway / degrade / cancel?"
+
+## Step 5: Spawn agents in parallel
+
+For each agent in the final panel:
+1. Read `agent-base.md` + the agent's own `AGENT.md`.
+2. Concatenate both + the list of changed files + any project-specific instructions into the spawn prompt.
+3. Use the Agent tool with the agent's name and the combined prompt.
+
+Spawn all agents in **one message** with multiple Agent tool calls — they run in parallel.
+
+## Step 6: Synthesize
+
+Wait for all agents to report. Merge findings:
+
 ```
 ## Review Summary
+Panel: [list of agents that ran]
+Budget used: ~Xk tokens (estimated)
 
 ### Critical (must fix)
 ### High Priority
 ### Medium
 ### Low / Info
+
 ### Test Results
+[from test-runner]
+
+### Skipped
+[agents not spawned and why]
 ```
 
-## Step 4: Offer to fix critical/high issues (with confirmation).
+Deduplicate findings that multiple agents flagged — cite the highest-severity version.
 
-## When NOT to Use
-- Single-line typo fix (just commit it)
-- Only documentation changed (use devx-auditor directly)
-- Only need tests run (use test-runner directly)
+## Step 7: Offer fixes
 
-## Common Rationalizations
+- Autonomy `high`: propose fixes and apply them if they are low-risk. Confirm only for destructive changes.
+- Autonomy `medium`: list fixes grouped by severity. Ask "Apply fixes for critical and high? [y / select / n]".
+- Autonomy `low`: show findings only. User applies fixes manually.
 
-| What the agent thinks | Why it's wrong |
+After any fix, re-run `test-runner` to verify.
+
+## When NOT to use
+
+- Single-line typo fix → just commit.
+- Only docs changed → use `devx-auditor` directly.
+- Only want tests run → use `test-runner` directly.
+- You already know what's wrong → fix it; do not pay for a review.
+
+## Common rationalizations (resist)
+
+| Thought | Why it's wrong |
 |---|---|
-| "The change is small, skip the review" | Small changes can introduce critical bugs |
-| "Performance review isn't needed here" | If it touches I/O, queries, or async — it needs perf review |
-| "I'll just run code-reviewer" | Single-perspective review misses entire categories |
+| "Small change, skip review" | Small changes carry critical bugs. |
+| "Perf review not needed" | If it touches I/O / queries / async → it is needed. |
+| "One agent is enough" | Single-perspective review misses categories. |
+| "Budget is tight, skip security" | Never skip security on auth / API paths. Degrade code-reviewer first. |
 
-## Red Flags
-- Skipping agents to save time
-- Not waiting for all agents before synthesizing
-- Ignoring critical findings because "it works"
-- Reporting raw agent output without prioritizing
+## Verification checklist
 
-## Verification
-- [ ] All applicable agents were spawned
-- [ ] Findings are deduplicated and prioritized
-- [ ] Critical issues addressed before declaring review complete
-- [ ] Test suite passes
+- [ ] All triggered agents (or a principled subset, if budget-degraded) were spawned
+- [ ] Findings deduplicated and prioritized
+- [ ] Critical / High addressed before declaring review complete
+- [ ] Test suite passes after fixes

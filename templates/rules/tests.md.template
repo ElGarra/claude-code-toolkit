@@ -1,0 +1,32 @@
+---
+paths: ["**/tests/**", "**/__tests__/**", "**/*_test.*", "**/*.test.*", "**/*.spec.*"]
+---
+
+# Testing Conventions
+
+Loaded automatically when editing test files.
+
+## Scope per test
+- One behavior per test. Do not test multiple assertions in a single case when they could fail independently.
+- Use descriptive names: what is being tested and what is expected.
+
+## Isolation
+- Tests must not depend on execution order.
+- Reset shared state (DB, in-memory caches, env vars) in setup / teardown.
+- Do not share mutable fixtures across tests.
+
+## Realism
+- Mock only at the boundary (external APIs, time, randomness, filesystem when appropriate).
+- Do NOT mock the database unless the project explicitly does so — prefer a real test database.
+- Do NOT mock code you own when you can test it directly.
+
+## Determinism
+- No flaky time-based assertions. Use a fake clock.
+- Seed random generators.
+- Avoid sleeps — poll or use explicit synchronization.
+
+## Coverage priorities
+- Happy path first.
+- Then realistic failure modes (invalid input, missing state, timeouts).
+- Then edge cases at boundaries (empty, one, many, duplicate, null).
+- Do not chase coverage percentage with mechanical tests that do not test real behavior.

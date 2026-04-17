@@ -1,0 +1,42 @@
+# {{PROJECT_NAME}}
+
+## Stack
+{{STACK_LINE}}
+
+## Commands
+- Test: `{{TEST_CMD}}`
+- Lint: `{{LINT_CMD}}`
+- Format: `{{FORMAT_CMD}}`
+- Type check: `{{TYPECHECK_CMD}}`
+- Build: `{{BUILD_CMD}}`
+- Dev: `{{DEV_CMD}}`
+
+## Architecture
+{{ARCHITECTURE_BULLETS}}
+
+## Conventions
+{{GLOBAL_CONVENTIONS}}
+
+## Self-Healing Protocol
+When tests fail after a code change:
+1. Read the full error output.
+2. Identify root cause. Do not guess.
+3. Apply the minimal fix.
+4. Re-run only the failing test.
+5. If it passes, run the full suite.
+6. Max 3 fix attempts. If still failing, escalate with a diagnosis.
+
+## What NOT to Do
+- Do not add features beyond what was asked.
+- Do not refactor surrounding code during a bug fix.
+- Do not create abstractions for one-time operations.
+- Do not delete or modify code outside the task scope without confirming.
+{{PROJECT_SPECIFIC_DONTS}}
+
+## Autonomy
+Level: {{AUTONOMY_LEVEL}} ({{AUTONOMY_DESCRIPTION}})
+Preset: {{PRESET_NAME}}
+Full config: `.claude/settings.json`
+
+## Path-Scoped Rules
+Additional conventions load automatically when editing matching paths. See `.claude/rules/` for the full list.

@@ -1,150 +1,139 @@
 ---
 name: create
-description: "Scaffold a new project from scratch with production-ready structure, config, tests, CI, Docker, and Claude Code toolkit — all wired up. Use when starting a brand new project."
-argument-hint: <stack> [project-name] — e.g. "fastapi my-api", "django myapp", "dbt analytics", "pyspark etl-pipeline", "typescript-node api"
-allowed-tools: Read Glob Grep Bash Write Edit
+description: "Scaffold a new project from scratch with production-ready structure, config, tests, CI, Docker, and Claude Code toolkit. Asks only the project name, writes a scaffold-meta file, and auto-invokes /init which skips detection. Use when starting a brand new project."
+argument-hint: <stack> [project-name] — e.g. "fastapi my-api", "django myapp", "dbt analytics". Add --no-init to skip the wizard.
+allowed-tools: Read Glob Grep Bash Write Edit Skill
 ---
 
-## Overview
-Create a complete, production-ready project from zero. Scaffolds directory structure, starter files, configs, Docker setup, CI pipeline, tests, and then runs /init to wire up the full Claude Code toolkit. The result is a project you can `cd` into and start coding immediately.
+You scaffold a complete, production-ready project, then hand off to `/init` for toolkit configuration. Because you wrote every file, `/init` does not need to re-detect anything — you leave it a metadata file.
 
-## When to Use
-- Starting a brand new project
-- Bootstrapping a microservice, API, data pipeline, or data warehouse
-- You want a project that follows best practices from line one
+## When to use
+- Starting a brand new project.
+- Bootstrapping a microservice, API, data pipeline, or data warehouse.
 
-## When NOT to Use
-- Project already exists (use /init instead)
-- You just need a single file (use /scaffold instead)
-- You want to add a feature to an existing project
+## When NOT to use
+- Project already exists → use `/init`.
+- Just need a single file → use `/scaffold`.
 
-## Process
+## Step 1: Parse arguments
 
-### Step 1: Determine stack and project name
-Parse $ARGUMENTS for stack and name. If not provided or ambiguous, ask:
+Expect `<stack> [name] [flags]`.
 
-```
-What are you building?
+Stacks: `typescript-node | fastapi | django | dbt | airflow | pyspark`.
 
-  SWE:
-    typescript-node  — TypeScript + Node.js API (Fastify, Prisma, Vitest)
-    fastapi          — Python + FastAPI (SQLAlchemy, Alembic, pytest)
-    django           — Python + Django + DRF (Celery, PostgreSQL, pytest)
+If stack is missing or ambiguous, ask once with a compact list.
 
-  Data Engineering:
-    dbt              — dbt + SQL warehouse (BigQuery/Snowflake/Redshift/Postgres)
-    airflow          — Airflow + Python pipelines
-    pyspark          — PySpark + Delta Lake (Databricks/EMR/Dataproc)
+If name is missing, ask: `"Project name? (default: my-project)"`.
 
-  Project name? (default: my-project)
-```
+Honor `--no-init` to skip Step 7.
 
-If the user says a stack not in this list, still proceed — use the closest blueprint as a starting point and adapt.
+## Step 2: Load blueprint
 
-### Step 2: Load blueprint
-Read the matching blueprint from `references/blueprints/<stack>.md`. This defines:
-- Directory structure with every starter file
-- File contents (minimal but functional)
-- Dependencies and versions
-- Docker and CI configuration
+Read `references/blueprints/<stack>.md`. It defines:
+- Directory structure and all starter files
+- Dependencies
+- Docker and CI
 - Test setup
 
-### Step 3: Create project root
+## Step 3: Create project root
+
 ```bash
-mkdir -p <project-name>
-cd <project-name>
-git init
+mkdir -p <name>
+cd <name>
+git init -q
 ```
 
-### Step 4: Scaffold all files from blueprint
-Create every file defined in the blueprint. For each file:
-- Use the exact content from the blueprint
-- Replace `{{PROJECT_NAME}}` with the actual project name
-- Replace `{{PYTHON_VERSION}}` with latest stable (3.12)
-- Replace `{{NODE_VERSION}}` with latest LTS (20)
+## Step 4: Scaffold files
 
-### Step 5: Install dependencies
+Create every file from the blueprint. Substitutions:
+- `{{PROJECT_NAME}}` → actual name
+- `{{PYTHON_VERSION}}` → 3.12
+- `{{NODE_VERSION}}` → 20
+
+## Step 5: Install dependencies
+
 Run the stack's install command:
 - `npm install` for Node.js
 - `pip install -e ".[dev]"` for Python
 - `dbt deps` for dbt
-- Skip if install would fail (missing system deps) — note what the user needs to install
 
-### Step 6: Run initial tests
-Run the test command to verify the scaffold works:
-- All starter tests should pass
-- If they don't, fix before continuing
+If install fails from missing system deps, note what the user needs to install and continue.
 
-### Step 7: Copy toolkit and run /init
+## Step 6: Write scaffold-meta.json
+
+Before running `/init`, write `.claude/.scaffold-meta.json` so `/init` can skip detection:
+
+```json
+{
+  "scaffoldedBy": "/create",
+  "stack": "<stack>",
+  "language": "<language>",
+  "framework": "<framework>",
+  "testRunner": "<detected>",
+  "linter": "<detected>",
+  "formatter": "<detected>",
+  "database": "<detected>",
+  "warehouse": "<detected-if-data>",
+  "dirs": {
+    "src": "<path>",
+    "tests": "<path>",
+    "api": "<path-if-exists>",
+    "frontend": "<path-if-exists>",
+    "models": "<path-if-data>",
+    "dags": "<path-if-data>"
+  },
+  "dependencies": ["<top-5-relevant>"]
+}
+```
+
+## Step 7: Auto-invoke /init
+
+Unless `--no-init` was passed, call `/init`. It will:
+- Read `.scaffold-meta.json` and skip detection.
+- Jump straight to the summary screen with everything pre-filled.
+- Ask only the high-signal questions: preset, autonomy, CLAUDE.md extras.
+
+## Step 8: Initial commit
+
 ```bash
-# Copy toolkit components into the new project
-cp -r <toolkit-path>/agents .claude/agents
-cp -r <toolkit-path>/skills .claude/skills
-cp -r <toolkit-path>/hooks .claude/hooks
-cp -r <toolkit-path>/references .claude/references
-cp <toolkit-path>/AGENTS.md ./AGENTS.md
-```
-
-Then run the /init skill. It will:
-- Detect the stack from the files just created
-- Generate CLAUDE.md from reality
-- Configure hooks for the right formatters
-- Select the right agents
-- Generate path-scoped rules
-
-### Step 8: Initial commit
-```
 git add -A
-git commit -m "Initial project scaffold — <stack>
-
-Created with claude-code-toolkit /create
-Includes: project structure, starter code, tests, CI, Docker, Claude Code config"
+git commit -m "Initial project scaffold — <stack>"
 ```
 
-### Step 9: Show result
+## Step 9: Show result
+
 ```
-Project created: <project-name>/
+Project created: <name>/
 
-Structure:
-  <tree output>
-
-What's ready:
-  ✓ Project structure with starter code
+Scaffolded:
+  ✓ Project structure + starter code
   ✓ Test suite (X tests passing)
   ✓ Docker setup
-  ✓ CI pipeline (GitHub Actions)
-  ✓ Claude Code toolkit (X agents, Y skills)
-  ✓ CLAUDE.md with your conventions
+  ✓ CI pipeline
+  ✓ Claude Code toolkit — preset: {{PRESET}}, autonomy: {{AUTONOMY}}
+  ✓ CLAUDE.md tailored to this stack
   ✓ Initial git commit
 
-Next steps:
-  cd <project-name>
-  <dev server command>        — start coding
-  /self-heal                  — auto-fix when tests break
-  /review-changes             — review before committing
+Next:
+  cd <name>
+  <dev command>         — start coding
+  /welcome              — tour your new setup
+  /review-changes       — review before committing
+  /reconfigure          — tweak anything
 ```
 
-## Common Rationalizations
+## Red flags
 
-| What the agent thinks | Why it's wrong |
-|---|---|
-| "I'll create a minimal project and add structure later" | Structure added later never matches conventions. Start right |
-| "Tests can come later" | A project without tests from day one never gets tests |
-| "Docker isn't needed yet" | Docker from day one means "works on my machine" is never a problem |
-| "I'll skip CI for now" | CI catches issues before they compound. Add it first, not last |
+- Skipping tests or Docker because "not needed yet".
+- Hardcoding env-specific values in starter files.
+- Skipping `/init` without `--no-init`.
+- Creating files not in the blueprint without asking.
 
-## Red Flags
-- Creating files not in the blueprint without asking
-- Skipping test creation
-- Not running tests to verify the scaffold works
-- Not running /init after scaffolding
-- Hardcoding environment-specific values
+## Verification checklist
 
-## Verification
 - [ ] All blueprint files created
 - [ ] Tests pass
-- [ ] Dev server starts (where applicable)
-- [ ] Docker builds (where applicable)
-- [ ] /init completed successfully
-- [ ] CLAUDE.md generated
+- [ ] Dev server or build starts (where applicable)
+- [ ] `.scaffold-meta.json` written
+- [ ] `/init` completed (unless `--no-init`)
 - [ ] Initial git commit created

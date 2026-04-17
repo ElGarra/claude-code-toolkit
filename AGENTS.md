@@ -1,104 +1,93 @@
-# Agent Orchestration Guide
+# Agent Coordination
 
-## Design Principles
-1. **Read-only by default** — only evaluator-optimizer can edit files
-2. **Evidence-based** — every finding cites actual code, not generic advice
-3. **Parallel-safe** — all review agents run simultaneously without conflicts
-4. **Turn-budgeted** — every agent has a strict max turn limit
-5. **CLAUDE.md is the source of truth** — agents read it first, always
-6. **Stack-agnostic** — agents learn your stack from CLAUDE.md, never hardcode it
+This file defines **when and how** agents are spawned. For rules that apply inside every agent (authority hierarchy, output format, read-only discipline, quality calibration), see `agent-base.md` — which is loaded into every agent spawn automatically by the skills that run them.
 
-## Universal Agents (every project)
+## Coordination principles
 
-| Agent | When to Spawn | Model | Turns | Tools |
-|-------|--------------|-------|-------|-------|
-| code-reviewer | After every code change | sonnet | 8 | Read, Grep, Glob |
-| test-runner | After every code edit | sonnet | 10 | Read, Grep, Glob, Bash |
-| performance-reviewer | Changes to hot paths, async, DB queries, loops | sonnet | 10 | Read, Grep, Glob |
-| tech-researcher | Before implementing unfamiliar tech | sonnet | 25 | WebFetch, WebSearch |
-| devx-auditor | Changes to build, config, deps, docs | sonnet | 12 | Read, Grep, Glob |
-| evaluator-optimizer | Metrics-driven optimization needed | opus | 15 | Read, Grep, Glob, Bash, Edit, Write |
-| agentx-auditor | New conventions or recurring pitfalls | sonnet | 10 | Read, Grep, Glob |
-| ux-reviewer | Changes to user-facing surfaces | sonnet | 10 | Read, Grep, Glob |
-| security-reviewer | Changes to auth, input handling, API boundaries, secrets | sonnet | 10 | Read, Grep, Glob |
-| toolkit-auditor | Periodic toolkit health check | sonnet | 15 | Read, Grep, Glob |
+1. **CLAUDE.md first.** All agents read project conventions from CLAUDE.md before acting.
+2. **Read-only by default.** Only `evaluator-optimizer` can edit files.
+3. **Max depth 1.** Sub-agents never spawn other sub-agents.
+4. **Main session decides.** Agents report findings; only the main session acts on them.
+5. **Deduplicate on spawn.** When triggers overlap, the orchestrator merges with priority order: security > data > performance > ux > devx.
 
-## Data Agents (included by /init when data tools detected)
+## Universal agents
 
-| Agent | When to Spawn | Model | Turns | Tools |
-|-------|--------------|-------|-------|-------|
-| data-reviewer | SQL model or transformation changes | sonnet | 12 | Read, Grep, Glob |
-| data-quality-checker | Model changes (test coverage audit) | sonnet | 10 | Read, Grep, Glob |
-| query-optimizer | Slow queries, cost concerns, large tables | sonnet | 10 | Read, Grep, Glob |
-| schema-auditor | Source schema drift or column changes | sonnet | 12 | Read, Grep, Glob |
-| pipeline-reviewer | DAG/pipeline definition changes | sonnet | 12 | Read, Grep, Glob |
-| lineage-analyzer | Model additions, dependency restructuring | sonnet | 12 | Read, Grep, Glob |
+| Agent | Spawned by | Model | Turns |
+|---|---|---|---|
+| `code-reviewer` | `/review-changes` base panel | sonnet | 8 |
+| `test-runner` | `/review-changes` base panel, `/self-heal` | sonnet | 10 |
+| `security-reviewer` | path triggers (`auth/**`, `api/**`), `--deep` | sonnet | 10 |
+| `performance-reviewer` | path triggers (`api/**`, hot paths), `--deep` | sonnet | 10 |
+| `tech-researcher` | `/research` skill | sonnet | 25 |
+| `devx-auditor` | path triggers (`package.json`, CI configs) | sonnet | 12 |
+| `evaluator-optimizer` | explicit user request with defined metric | opus | 15 |
+| `ux-reviewer` | path triggers (`components/**`, `pages/**`) | sonnet | 10 |
+| `agentx-auditor` | `/audit-guidance`, after new conventions | sonnet | 10 |
+| `toolkit-auditor` | `/toolkit-audit` | sonnet | 15 |
 
-## Orchestration Patterns
+## Data agents (enabled when data tools detected)
 
-### Post-Change Review (code)
+| Agent | Spawned by | Model | Turns |
+|---|---|---|---|
+| `data-reviewer` | path triggers (`*.sql`, `models/**`) | sonnet | 12 |
+| `data-quality-checker` | `/quality-check`, `/review-models` | sonnet | 10 |
+| `query-optimizer` | perf concerns on SQL, `/review-models --deep` | sonnet | 10 |
+| `schema-auditor` | path triggers (`migrations/**`, `sources.yml`) | sonnet | 12 |
+| `pipeline-reviewer` | path triggers (`dags/**`, `flows/**`) | sonnet | 12 |
+| `lineage-analyzer` | `/schema-change`, model-graph changes | sonnet | 12 |
+
+## Orchestration patterns
+
+### Post-change code review
 ```
-Code change → spawn in parallel:
-  code-reviewer + test-runner + performance-reviewer + security-reviewer
-→ main session reads all reports
-→ fix critical/high findings
-→ re-verify with test-runner
-```
-
-### Post-Change Review (data)
-```
-SQL change → spawn in parallel:
-  data-reviewer + data-quality-checker + query-optimizer
-  (+ lineage-analyzer if model structure changed)
-→ main session reads all reports
-→ fix in dependency order (staging first)
-→ re-verify
+Edit → orchestrator hook matches changed paths against triggers
+     → /review-changes (or auto-spawn if autonomy=high)
+     → base panel (code + test) + triggered agents in parallel
+     → main session synthesizes and acts in severity order
 ```
 
-### Self-Healing Loop
+### Post-change data review
 ```
-Run tests → fail → diagnose root cause → minimal fix → retest
-→ pass? done
-→ fail? retry (max 3 attempts)
-→ still failing? escalate to human with diagnosis
-```
-
-### Schema Change Pipeline
-```
-Source schema changed → spawn in parallel:
-  schema-auditor + lineage-analyzer
-→ impact report with blast radius
-→ fix staging models first → test → fix intermediate → test → fix marts → test
+SQL edit → data-reviewer + query-optimizer (if perf concern)
+        (+ lineage-analyzer if model structure changed)
+        → main session synthesizes
+        → fix in dependency order (staging first)
+        → re-verify
 ```
 
-### New Project Creation
+### Self-healing loop
 ```
-/create <stack> [name]
-→ load blueprint from references/blueprints/<stack>.md
-→ scaffold all files → install deps → run tests
-→ copy toolkit → /init auto-detects scaffolded stack
-→ CLAUDE.md + agents + hooks + rules generated
-→ initial git commit
+Run tests → fail → test-runner diagnoses → minimal fix → retest
+         → pass? done.
+         → fail? retry (max 3).
+         → still failing? escalate with diagnosis.
 ```
 
-### Pre-Implementation Research
+### Schema change
 ```
-Unfamiliar tech needed → tech-researcher
-→ read findings and recommendation
-→ decide approach → implement
+Source schema changed → schema-auditor + lineage-analyzer in parallel
+                     → impact report with blast radius
+                     → fix staging → test → intermediate → test → marts → test
 ```
 
-## Authority Hierarchy
-1. CLAUDE.md — project conventions, commands, architecture (highest authority)
-2. AGENTS.md — orchestration patterns and coordination (this file)
-3. Language/framework best practices — when no project rule exists
-4. Codebase consistency — prefer matching existing patterns over textbook advice
+### New project
+```
+/create <stack> → scaffold → .scaffold-meta.json
+                → /init (skips detection, asks preset + autonomy)
+                → CLAUDE.md + agents + hooks + rules generated
+                → initial commit
+```
 
-## Coordination Rules
-- Agents report to the main session, never to each other
-- Main session synthesizes reports and decides what to act on
-- Finding severity: critical > high > medium > low
-- Never act on a low finding if high findings exist — fix in priority order
-- Use sonnet for all review and analysis agents
-- Use opus only for evaluator-optimizer (the only agent that edits files)
-- If two agents produce conflicting recommendations, the main session decides based on project context
+### Research before implementing
+```
+Unfamiliar tech → /research → tech-researcher (25 turns, external only)
+               → decide approach → implement → post-change review
+```
+
+## Budget discipline
+
+`/review-changes` reads `toolkit.orchestrator.budgetTokens`. If the panel would exceed budget:
+- `balanced` / `budget-first`: drop triggers in reverse priority order, keep code + test + highest-priority triggered.
+- `quality-first`: ask the user before spawning.
+
+When `--deep` is passed, this check is suppressed — assumed intentional.
